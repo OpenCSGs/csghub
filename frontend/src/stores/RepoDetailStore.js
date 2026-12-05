@@ -107,7 +107,7 @@ const useRepoDetailStore = defineStore('repoDetail', () => {
     isInitialized.value = true
     privateVisibility.value = initialData.private
     baseModel.value = initialData.base_model
-    canManage.value = initialData.can_manage
+    canManage.value = initialData.can_admin ?? initialData.can_manage ?? false
     canWrite.value = initialData.can_write
     createdAt.value = initialData.created_at
     csgPath.value = initialData.csg_path
