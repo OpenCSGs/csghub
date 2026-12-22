@@ -1,6 +1,6 @@
 import { atob_utf8 } from './utils'
 
-const relativePathToResolvePath = (
+export const relativePathToResolvePath = (
   repoType,
   content,
   namespacePath,
