@@ -1,6 +1,8 @@
 package frontendHandlers
 
 import (
+	"errors"
+	"io"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
@@ -53,12 +55,9 @@ func (i *UploadHandlerImpl) Create(c *gin.Context) {
 
 	file, err = c.FormFile("file")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	if file == nil {
-		file, err = c.FormFile("upload")
+		if errors.Is(err, http.ErrMissingFile) {
+			file, err = c.FormFile("upload")
+		}
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
@@ -76,6 +75,7 @@ func (i *UploadHandlerImpl) Create(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	defer reader.Close()
 
 	url, objectKey, err = i.S3.Upload(c, namespace, reader)
 	if err != nil {
@@ -95,10 +95,11 @@ func (i *UploadHandlerImpl) PrivateCreate(c *gin.Context) {
 		err       error
 	)
 
-	file, _ = c.FormFile("file")
-
-	if file == nil {
-		file, err = c.FormFile("upload")
+	file, err = c.FormFile("file")
+	if err != nil {
+		if errors.Is(err, http.ErrMissingFile) {
+			file, err = c.FormFile("upload")
+		}
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
@@ -121,19 +122,28 @@ func (i *UploadHandlerImpl) PrivateCreate(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	defer reader.Close()
 
 	if c.Query("check_image") == "true" {
-		reader.Seek(0, 0)
+		if _, err := reader.Seek(0, io.SeekStart); err != nil {
+			slog.Error("failed to seek file", slog.Any("error", err))
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid file type"})
+			return
+		}
 		buf := make([]byte, 512)
-		_, err := reader.Read(buf)
-		if err != nil {
+		n, err := reader.Read(buf)
+		if (err != nil && !errors.Is(err, io.EOF)) || n == 0 {
 			slog.Error("failed to read file", slog.Any("error", err))
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid file type"})
 			return
 		}
-		reader.Seek(0, 0)
+		if _, err := reader.Seek(0, io.SeekStart); err != nil {
+			slog.Error("failed to seek file", slog.Any("error", err))
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid file type"})
+			return
+		}
 
-		contentType := http.DetectContentType(buf)
+		contentType := http.DetectContentType(buf[:n])
 
 		if contentType != "image/jpeg" && contentType != "image/png" {
 			slog.Error("invalid file type", slog.String("type", contentType))
@@ -169,5 +179,5 @@ func (i *UploadHandlerImpl) GetUrlByObjectKey(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "failed to get url"})
 		return
 	}
-	c.PureJSON(http.StatusOK, gin.H{"url": url, "code": "some_key"})
+	c.PureJSON(http.StatusOK, gin.H{"url": url, "code": objectKey})
 }
